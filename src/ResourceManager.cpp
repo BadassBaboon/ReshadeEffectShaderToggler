@@ -48,6 +48,9 @@ void ResourceManager::InitBackbuffer(swapchain* runtime) {
     device* dev = runtime->get_device();
     DeviceDataContainer& data = (*dev->get_private_data<DeviceDataContainer>());
 
+    if (data.resourceManagerData.dummy_res != 0 || data.resourceManagerData.dummy_rtv != 0)
+        ClearBackbuffer(runtime);
+
     resource_desc desc = dev->get_resource_desc(runtime->get_back_buffer(0));
 
     // A Vulkan swapchain image can report an unknown heap. A private texture needs its own allocation.
@@ -113,7 +116,13 @@ void ResourceManager::OnInitResource(device* device,
                                      const subresource_data* initData,
                                      resource_usage usage,
                                      reshade::api::resource handle) {
-    auto& data = (*device->get_private_data<DeviceDataContainer>());
+    auto& cache = device->get_private_data<DeviceDataContainer>()->resourceManagerData;
+    {
+        std::unique_lock lock(cache.viewMutex);
+        const auto it = cache.views.find(handle.handle);
+        if (it != cache.views.end() && it->second->state == GlobalResourceState::RESOURCE_INVALID)
+            cache.views.erase(it);
+    }
 
     if (rShim != nullptr) {
         rShim->OnInitResource(device, desc, initData, usage, handle);
@@ -254,6 +263,11 @@ void ResourceManager::CheckPreview(reshade::api::command_list* cmd_list, reshade
 
     std::unique_lock lock(deviceData.binding_mutex);
     if (deviceData.huntPreview.recreate_preview) {
+        deviceData.huntPreview.recreate_preview = false;
+        if ((deviceData.resourceManagerData.preview_res[0] != 0 || deviceData.resourceManagerData.preview_res[1] != 0) &&
+            deviceData.current_runtime != nullptr) {
+            deviceData.current_runtime->get_command_queue()->wait_idle();
+        }
         DisposePreview(device);
         resource_desc desc = deviceData.huntPreview.target_desc;
         // Vulkan copies the selected subresource directly. D3D draws into an RGBA8 display texture.

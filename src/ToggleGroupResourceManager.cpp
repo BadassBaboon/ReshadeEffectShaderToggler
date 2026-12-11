@@ -155,6 +155,17 @@ void ToggleGroupResourceManager::CheckGroupBuffers(reshade::api::effect_runtime*
     if (runtime == nullptr || runtime->get_device() == nullptr)
         return;
 
+    DeviceDataContainer& deviceData = (*runtime->get_device()->get_private_data<DeviceDataContainer>());
+    unique_lock<shared_mutex> bLock(deviceData.binding_mutex);
+    unique_lock<shared_mutex> rLock(deviceData.render_mutex);
+    bool waitedIdle = false;
+    auto waitIdleOnce = [&]() {
+        if (!waitedIdle) {
+            runtime->get_command_queue()->wait_idle();
+            waitedIdle = true;
+        }
+    };
+
     for (auto& groupEntry : groups) {
         ShaderToggler::ToggleGroup& group = groupEntry.second;
 
@@ -166,7 +177,10 @@ void ToggleGroupResourceManager::CheckGroupBuffers(reshade::api::effect_runtime*
 
             // Dispose of buffers with the alpha preservation option disabled
             if (!resources.enabled()) {
-                DisposeGroupResources(runtime->get_device(), resources.res, resources.rtv, resources.rtv_srgb, resources.srv);
+                if (resources.res != 0 || resources.srv != 0 || resources.rtv != 0 || resources.rtv_srgb != 0) {
+                    waitIdleOnce();
+                    DisposeGroupResources(runtime->get_device(), resources.res, resources.rtv, resources.rtv_srgb, resources.srv);
+                }
                 continue;
             }
 
@@ -174,7 +188,10 @@ void ToggleGroupResourceManager::CheckGroupBuffers(reshade::api::effect_runtime*
             if (resources.state != GroupResourceState::RESOURCE_INVALID)
                 continue;
 
-            DisposeGroupResources(runtime->get_device(), resources.res, resources.rtv, resources.rtv_srgb, resources.srv);
+            if (resources.res != 0 || resources.srv != 0 || resources.rtv != 0 || resources.rtv_srgb != 0) {
+                waitIdleOnce();
+                DisposeGroupResources(runtime->get_device(), resources.res, resources.rtv, resources.rtv_srgb, resources.srv);
+            }
 
             if (static_cast<GroupResourceType>(i) == GroupResourceType::RESOURCE_ALPHA ||
                 static_cast<GroupResourceType>(i) == GroupResourceType::RESOURCE_BINDING ||
@@ -237,7 +254,7 @@ void ToggleGroupResourceManager::CheckGroupBuffers(reshade::api::effect_runtime*
                     // for an alternate sRGB reinterpretation that may be illegal.
                     // Consumers fall back to rtv when the optional sRGB view is absent.
                     resources.rtv_srgb = {};
-                } else if (resources.res != 0 &&
+                } else if (validRT && resources.res != 0 &&
                            !runtime->get_device()->create_resource_view(resources.res,
                                                                         resource_usage::render_target,
                                                                         resource_view_desc(format_to_default_typed(resources.view_format, 1)),

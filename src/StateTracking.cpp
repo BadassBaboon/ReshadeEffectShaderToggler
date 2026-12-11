@@ -190,6 +190,11 @@ void state_block::clear() {
     current_pipeline.fill(pipeline{ 0 });
     current_pipeline_stage.fill(static_cast<pipeline_stage>(0));
     trackedResource = {};
+    trackedUsage = resource_usage::undefined;
+    if (dx_state != nullptr) {
+        dx_state->Release();
+        dx_state = nullptr;
+    }
 }
 
 void state_block::clear_present(effect_runtime* runtime) {

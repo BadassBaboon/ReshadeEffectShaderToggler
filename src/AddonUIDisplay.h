@@ -141,14 +141,17 @@ static void EndCard() {
 }
 
 static bool DrawToggleSwitch(const char* id, bool* v) {
-    ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
-    float height = ImGui::GetFrameHeight() * 0.70f;
-    float width = height * 1.85f;
-    float radius = height * 0.5f;
+    const float frame_h = ImGui::GetFrameHeight();
+    const float height = frame_h * 0.70f;
+    const float width = height * 1.85f;
+    const float radius = height * 0.5f;
+    const float y_off = (frame_h - height) * 0.5f;
 
-    ImGui::InvisibleButton(id, ImVec2(width, height));
-    bool clicked = ImGui::IsItemClicked();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + y_off);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(width, height));
     if (clicked) *v = !(*v);
 
     float t = *v ? 1.0f : 0.0f;
@@ -676,8 +679,27 @@ static void DisplayPreview(AddonImGui::AddonUIData& instance,
                            float width = 0) {
     DeviceDataContainer& deviceData = (*runtime->get_device()->get_private_data<DeviceDataContainer>());
     reshade::api::resource_view srv = reshade::api::resource_view{ 0 };
-    std::shared_lock previewLock(deviceData.binding_mutex);
-    resManager.SetPongPreviewHandles(runtime->get_device(), nullptr, nullptr, &srv);
+    std::string previewStatus;
+    reshade::api::resource previewTarget = { 0 };
+    uint32_t previewStage = 0;
+    uint32_t previewHash = 0;
+    uint32_t previewWidth = 0;
+    uint32_t previewHeight = 0;
+    reshade::api::format previewFormat = reshade::api::format::unknown;
+    bool previewMatched = false;
+    {
+        std::shared_lock previewLock(deviceData.binding_mutex);
+        resManager.SetPongPreviewHandles(runtime->get_device(), nullptr, nullptr, &srv);
+        previewStatus = deviceData.huntPreview.status;
+        previewTarget = deviceData.huntPreview.target;
+        previewStage = deviceData.huntPreview.hunted_stage;
+        previewHash = deviceData.huntPreview.hunted_shader_hash;
+        previewWidth = deviceData.huntPreview.width;
+        previewHeight = deviceData.huntPreview.height;
+        previewFormat = deviceData.huntPreview.format;
+        previewMatched = deviceData.huntPreview.matched;
+    }
+
     bool clearAlpha = group->getClearPreviewAlpha();
     const bool vulkan = runtime->get_device()->get_api() == reshade::api::device_api::vulkan;
 
@@ -705,22 +727,22 @@ static void DisplayPreview(AddonImGui::AddonUIData& instance,
     if (vulkan)
         ImGui::EndDisabled();
 
-    if (!deviceData.huntPreview.status.empty()) {
-        ImGui::TextDisabled("%s", deviceData.huntPreview.status.c_str());
+    if (!previewStatus.empty()) {
+        ImGui::TextDisabled("%s", previewStatus.c_str());
     }
 
-    if (deviceData.huntPreview.target != 0) {
-        const char* stageName = deviceData.huntPreview.hunted_stage == 0 ? "PS" :
-                                deviceData.huntPreview.hunted_stage == 1 ? "VS" : "CS";
-        ImGui::Text("Shader: 0x%08x (%s)   Target: %ux%u", deviceData.huntPreview.hunted_shader_hash, stageName,
-                    deviceData.huntPreview.width, deviceData.huntPreview.height);
-        ImGui::Text("Format: %s   Address: 0x%llx", Rendering::RenderingManager::FormatName(deviceData.huntPreview.format).c_str(),
-                    static_cast<unsigned long long>(deviceData.huntPreview.target.handle));
+    if (previewTarget != 0) {
+        const char* stageName = previewStage == 0 ? "PS" :
+                                previewStage == 1 ? "VS" : "CS";
+        ImGui::Text("Shader: 0x%08x (%s)   Target: %ux%u", previewHash, stageName,
+                    previewWidth, previewHeight);
+        ImGui::Text("Format: %s   Address: 0x%llx", Rendering::RenderingManager::FormatName(previewFormat).c_str(),
+                    static_cast<unsigned long long>(previewTarget.handle));
         ImGui::Separator();
     }
 
     int& previewChannel = instance.GetHuntingUIState().previewChannel;
-    if (srv != 0 && deviceData.huntPreview.matched) {
+    if (srv != 0 && previewMatched) {
         ImGui::TextDisabled("View:");
         ImGui::SameLine();
         ImGui::RadioButton("RGB", &previewChannel, 0);
@@ -739,19 +761,19 @@ static void DisplayPreview(AddonImGui::AddonUIData& instance,
 
         const float availPreviewW = std::max(200.0f, ImGui::GetContentRegionAvail().x - RFX_CARD_PAD);
         float desiredPreviewH = 340.0f;
-        if (deviceData.huntPreview.width > 0 && deviceData.huntPreview.height > 0) {
-            const float aspect = static_cast<float>(deviceData.huntPreview.height) / static_cast<float>(deviceData.huntPreview.width);
+        if (previewWidth > 0 && previewHeight > 0) {
+            const float aspect = static_cast<float>(previewHeight) / static_cast<float>(previewWidth);
             desiredPreviewH = std::clamp(availPreviewW * aspect, 280.0f, 540.0f);
         }
 
-        if (ImGui::BeginChild("RTPreview##preview", ImVec2(-RFX_CARD_PAD, desiredPreviewH), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            DrawPreview(srv.handle, deviceData.huntPreview.width, deviceData.huntPreview.height, previewTint);
+        if (ImGui::BeginChild("RTPreview##preview", ImVec2(-RFX_CARD_PAD, desiredPreviewH), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            DrawPreview(srv.handle, previewWidth, previewHeight, previewTint);
         }
         ImGui::EndChild();
     } else {
         ImGui::Spacing();
-        ImGui::TextDisabled(vulkan ?
-            (deviceData.huntPreview.status.empty() ? "Select a shader while hunting to capture a Vulkan preview." : deviceData.huntPreview.status.c_str()) :
+        ImGui::TextDisabled("%s", vulkan ?
+            (previewStatus.empty() ? "Select a shader while hunting to capture a Vulkan preview." : previewStatus.c_str()) :
             "Select a shader in the hunting list to capture a live render target preview.");
     }
 
@@ -762,31 +784,36 @@ static void DisplayBindingPreview(AddonImGui::AddonUIData& instance,
                                   Rendering::ResourceManager& resManager,
                                   reshade::api::effect_runtime* runtime,
                                   ShaderToggler::ToggleGroup* group) {
-    ShaderToggler::GroupResource& groupResource = group->GetGroupResource(ShaderToggler::GroupResourceType::RESOURCE_BINDING);
-
+    DeviceDataContainer& deviceData = (*runtime->get_device()->get_private_data<DeviceDataContainer>());
     reshade::api::resource_view res_view = { 0 };
-    if (groupResource.owning) {
-        res_view = groupResource.srv;
-    } else if (groupResource.g_res != nullptr) {
-        res_view = groupResource.g_res->srv;
+    reshade::api::resource_desc target_desc = {};
+    {
+        std::shared_lock bindingLock(deviceData.binding_mutex);
+        ShaderToggler::GroupResource& groupResource = group->GetGroupResource(ShaderToggler::GroupResourceType::RESOURCE_BINDING);
+        if (groupResource.owning) {
+            res_view = groupResource.srv;
+        } else if (groupResource.g_res != nullptr) {
+            res_view = groupResource.g_res->srv;
+        }
+        target_desc = groupResource.target_description;
     }
 
     if (res_view != 0) {
-        ImGui::Text("Format: %u | Width: %u | Height: %u",
-                    static_cast<uint32_t>(groupResource.target_description.texture.format),
-                    groupResource.target_description.texture.width,
-                    groupResource.target_description.texture.height);
+        ImGui::Text("Format: %s | Width: %u | Height: %u",
+                    Rendering::RenderingManager::FormatName(target_desc.texture.format).c_str(),
+                    target_desc.texture.width,
+                    target_desc.texture.height);
         ImGui::Separator();
 
         const float availPreviewW = std::max(200.0f, ImGui::GetContentRegionAvail().x - RFX_CARD_PAD);
         float desiredPreviewH = 340.0f;
-        if (groupResource.target_description.texture.width > 0 && groupResource.target_description.texture.height > 0) {
-            const float aspect = static_cast<float>(groupResource.target_description.texture.height) / static_cast<float>(groupResource.target_description.texture.width);
+        if (target_desc.texture.width > 0 && target_desc.texture.height > 0) {
+            const float aspect = static_cast<float>(target_desc.texture.height) / static_cast<float>(target_desc.texture.width);
             desiredPreviewH = std::clamp(availPreviewW * aspect, 280.0f, 540.0f);
         }
 
-        if (ImGui::BeginChild("BindingPreview##preview", ImVec2(-RFX_CARD_PAD, desiredPreviewH), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            DrawPreview(res_view.handle, groupResource.target_description.texture.width, groupResource.target_description.texture.height);
+        if (ImGui::BeginChild("BindingPreview##preview", ImVec2(-RFX_CARD_PAD, desiredPreviewH), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            DrawPreview(res_view.handle, target_desc.texture.width, target_desc.texture.height);
         }
         ImGui::EndChild();
     } else {
@@ -799,15 +826,15 @@ static void DisplayRenderTargets(AddonImGui::AddonUIData& instance,
                                  Rendering::ResourceManager& resManager,
                                  reshade::api::effect_runtime* runtime,
                                  ShaderToggler::ToggleGroup* group) {
-    const char* typeSelectedItem = invocationDescription[group->getInvocationLocation()];
-    uint32_t selectedIndex = group->getInvocationLocation();
+    uint32_t selectedIndex = std::min<uint32_t>(group->getInvocationLocation(), IM_ARRAYSIZE(invocationDescription) - 1);
+    const char* typeSelectedItem = invocationDescription[selectedIndex];
 
     const char* typeDestItems[] = { "Render target", "Shader Resource View" };
     uint32_t selectedDestIndex = group->getRenderToResourceViews() ? 1 : 0;
     const char* typeSelectedDestItem = typeDestItems[selectedDestIndex];
 
     static const char* stageItems[] = { "PIXEL", "VERTEX", "COMPUTE" };
-    uint32_t selectedStageIndex = group->getRenderSRVShaderStage();
+    uint32_t selectedStageIndex = std::min<uint32_t>(group->getRenderSRVShaderStage(), IM_ARRAYSIZE(stageItems) - 1);
     const char* selectedStage = stageItems[selectedStageIndex];
 
     bool retry = group->getRequeueAfterRTMatchingFailure();
@@ -817,7 +844,7 @@ static void DisplayRenderTargets(AddonImGui::AddonUIData& instance,
     bool autoSceneColour = group->getAutoRenderSRV();
 
     static const char* swapchainMatchOptions[] = { "RESOLUTION", "ASPECT RATIO", "EXTENDED ASPECT RATIO", "NONE" };
-    uint32_t selectedSwapchainMatchMode = group->getMatchSwapchainResolution();
+    uint32_t selectedSwapchainMatchMode = std::min<uint32_t>(group->getMatchSwapchainResolution(), IM_ARRAYSIZE(swapchainMatchOptions) - 1);
     const char* typesSelectedSwapchainMatchMode = swapchainMatchOptions[selectedSwapchainMatchMode];
 
     const reshade::api::device_api deviceApi = runtime->get_device()->get_api();
@@ -1205,17 +1232,17 @@ static void DisplayTextureBindings(AddonImGui::AddonUIData& instance,
     const char* typeSelectedItem = typeItems[selectedIndex];
 
     static const char* swapchainMatchOptions[] = { "RESOLUTION", "ASPECT RATIO", "EXTENDED ASPECT RATIO", "NONE" };
-    uint32_t selectedSwapchainMatchMode = group->getBindingMatchSwapchainResolution();
+    uint32_t selectedSwapchainMatchMode = std::min<uint32_t>(group->getBindingMatchSwapchainResolution(), IM_ARRAYSIZE(swapchainMatchOptions) - 1);
     const char* typesSelectedSwapchainMatchMode = swapchainMatchOptions[selectedSwapchainMatchMode];
 
     static const char* stageItems[] = { "PIXEL", "VERTEX", "COMPUTE" };
-    uint32_t selectedStageIndex = group->getSRVShaderStage();
+    uint32_t selectedStageIndex = std::min<uint32_t>(group->getSRVShaderStage(), IM_ARRAYSIZE(stageItems) - 1);
     const char* selectedStage = stageItems[selectedStageIndex];
 
     char tmpBuffer[150] = {};
     bool isBindingEnabled = group->isProvidingTextureBinding();
     const std::string& bindingName = group->getTextureBindingName();
-    strncpy_s(tmpBuffer, 150, bindingName.c_str(), bindingName.size());
+    strncpy_s(tmpBuffer, sizeof(tmpBuffer), bindingName.c_str(), _TRUNCATE);
 
     bool copyBinding = group->getCopyTextureBinding();
     bool clearBinding = group->getClearBindings();
@@ -1369,8 +1396,8 @@ static void DisplayTextureBindings(AddonImGui::AddonUIData& instance,
             } else {
                 group->setExtractResourceViews(false);
 
-                const char* rtTypeSelectedItem = invocationDescription[group->getBindingInvocationLocation()];
-                uint32_t rtSelectedIndex = group->getBindingInvocationLocation();
+                uint32_t rtSelectedIndex = std::min<uint32_t>(group->getBindingInvocationLocation(), IM_ARRAYSIZE(invocationDescription) - 1);
+                const char* rtTypeSelectedItem = invocationDescription[rtSelectedIndex];
 
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
@@ -1542,14 +1569,13 @@ static void DisplayGroupView(AddonImGui::AddonUIData& instance,
     visibleHashes.reserve(hashes.size() + missingMarkedHashes.size());
 
     auto addIfVisible = [&](uint32_t hash, bool collected) {
-        const bool marked = shaderManager->isHuntedShaderMarked(hash);
-        const std::string hashText = std::format("{:#08x}", hash);
+        const bool marked = markedHashes.contains(hash);
 
         bool visible = filterMode == 0 || (filterMode == 1 && marked) || (filterMode == 2 && collected && !marked);
         if (visible && !needle.empty()) {
-            std::string haystack = hashText;
-            std::transform(haystack.begin(), haystack.end(), haystack.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-            visible = haystack.find(needle) != std::string::npos;
+            char hashBuf[16];
+            snprintf(hashBuf, sizeof(hashBuf), "0x%08x", hash);
+            visible = strstr(hashBuf, needle.c_str()) != nullptr;
         }
 
         if (visible)
@@ -1571,9 +1597,10 @@ static void DisplayGroupView(AddonImGui::AddonUIData& instance,
                           ImVec2(0, listHeight))) {
         auto drawHash = [&](const ShaderListEntry& entry) {
             const uint32_t hash = entry.hash;
-            const bool marked = shaderManager->isHuntedShaderMarked(hash);
+            const bool marked = markedHashes.contains(hash);
             const bool missing = marked && !entry.collected;
-            const std::string hashText = std::format("{:#08x}", hash);
+            char hashText[16];
+            snprintf(hashText, sizeof(hashText), "0x%08x", hash);
 
             if (missing)
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.25f, 0.25f, 1.0f));
@@ -1581,7 +1608,7 @@ static void DisplayGroupView(AddonImGui::AddonUIData& instance,
                 ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 0.0f, 1.0f));
 
             const bool clicked =
-              ImGui::Selectable(hashText.c_str(), entry.collected && selectedHash == hash, ImGuiSelectableFlags_AllowDoubleClick);
+              ImGui::Selectable(hashText, entry.collected && selectedHash == hash, ImGuiSelectableFlags_AllowDoubleClick);
 
             if (entry.collected) {
                 // Follow keyboard focus only on arrow-key navigation. A focused row otherwise kept
@@ -1768,7 +1795,7 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
             return;
 
         RfxThemeScope theme;
-        ImGui::SetNextWindowBgAlpha(1.0);
+        ImGui::SetNextWindowBgAlpha(std::clamp(*instance.OverlayOpacity(), 0.0f, 1.0f));
         ImGui::SetNextWindowSize({ 1280, 800 }, ImGuiCond_Once);
         bool wndOpen = true;
 
@@ -1781,7 +1808,7 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
         ShaderToggler::ShaderManager* selectedShaderManager =
           selectedIndex == 0 ? instance.GetPixelShaderManager() : (selectedIndex == 1 ? instance.GetVertexShaderManager() : instance.GetComputeShaderManager());
 
-        if (ImGui::Begin(std::format("Group settings ({})", editingGroupName).c_str(), &wndOpen)) {
+        if (ImGui::Begin(std::format("Group settings ({})###RESTGroupSettings", editingGroupName).c_str(), &wndOpen)) {
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
 
             const float splitterWidth = 8.0f;
@@ -1790,7 +1817,7 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
             const float maxShaderPaneWidth = std::max(300.0f, availableWidth - 420.0f - splitterWidth - horizontalSpacing);
             huntingUIState.shaderPaneWidth = std::clamp(huntingUIState.shaderPaneWidth, 300.0f, maxShaderPaneWidth);
 
-            if (ImGui::BeginChild("GroupView", { huntingUIState.shaderPaneWidth, 0 }, true, ImGuiWindowFlags_NoScrollbar)) {
+            if (ImGui::BeginChild("GroupView", { huntingUIState.shaderPaneWidth, 0 }, ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar)) {
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3, 3));
 
                 const float rescanBtnW = std::max(76.0f, ImGui::CalcTextSize("Rescan").x + ImGui::GetStyle().FramePadding.x * 2.0f + 14.0f);
@@ -1864,6 +1891,11 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
                             ImGui::Text("Vertex = %u", group->getVertexCountMin());
                         else
                             ImGui::Text("Vertex [%u - %u]", group->getVertexCountMin(), group->getVertexCountMax());
+                    } else if (group->getMatchInstanceCount()) {
+                        if (group->getInstanceCountMin() == group->getInstanceCountMax())
+                            ImGui::Text("Inst = %u", group->getInstanceCountMin());
+                        else
+                            ImGui::Text("Inst [%u - %u]", group->getInstanceCountMin(), group->getInstanceCountMax());
                     }
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Clear Filter##Group")) {
@@ -1881,9 +1913,10 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
 
             ImGui::SameLine();
 
-            ImGui::PushID(0);
-            ImGui::Button("", ImVec2(splitterWidth, -1));
-            ImGui::PopID();
+            ImGui::Button("##splitter", ImVec2(splitterWidth, -1));
+            if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            }
             if (ImGui::IsItemActive()) {
                 huntingUIState.shaderPaneWidth =
                   std::clamp(huntingUIState.shaderPaneWidth + ImGui::GetIO().MouseDelta.x, 300.0f, maxShaderPaneWidth);
@@ -1891,9 +1924,7 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
 
             ImGui::SameLine();
 
-            // The bool-border overload takes ImGuiWindowFlags: ImGuiChildFlags_AlwaysAutoResize aliased
-            // ImGuiWindowFlags_AlwaysAutoResize there and let this pane grow past the window edge.
-            if (ImGui::BeginChild("GroupSettings", { 0, 0 }, true, ImGuiWindowFlags_None)) {
+            if (ImGui::BeginChild("GroupSettings", { 0, 0 }, ImGuiChildFlags_Borders, ImGuiWindowFlags_None)) {
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(3, 3));
 
                 // Off by default: the hunted shader stays visible so the group's effects and the
@@ -2030,7 +2061,7 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
                         }
 
                         const float boxHeight = 85.0f;
-                        if (ImGui::BeginChild("##observedDrawsScroll", ImVec2(0, boxHeight), true)) {
+                        if (ImGui::BeginChild("##observedDrawsScroll", ImVec2(0, boxHeight), ImGuiChildFlags_Borders)) {
                             if (activeHash == 0) {
                                 ImGui::TextDisabled("Select a shader from the left hunting list.");
                             } else if (observedDraws.empty()) {
@@ -2217,13 +2248,14 @@ static void CheckHotkeys(AddonImGui::AddonUIData& instance, reshade::api::effect
     }
 
     auto& groups = instance.GetToggleGroups();
+    const bool allowKeyboardHotkeys = !s_imguiWantTextInput.load();
 
     // Global "toggle all groups": flips every group to the opposite of the
     // current majority state so a single press reliably hides/shows everything.
     const uint32_t toggleAllKey = instance.GetKeybinding(AddonImGui::Keybind::TOGGLE_ALL_GROUPS);
     const uint32_t toggleAllGamepad = instance.GetGamepadToggleAll();
     bool triggerToggleAll = false;
-    if (toggleAllKey != 0 && pressedKeys(toggleAllKey)) {
+    if (allowKeyboardHotkeys && toggleAllKey != 0 && pressedKeys(toggleAllKey)) {
         triggerToggleAll = true;
     }
     if (toggleAllGamepad != 0 && gpMonitor.isComboTriggered(toggleAllGamepad)) {
@@ -2251,7 +2283,7 @@ static void CheckHotkeys(AddonImGui::AddonUIData& instance, reshade::api::effect
     for (auto& [_, group] : groups) {
         bool triggered = false;
         const uint32_t key = group.getToggleKey();
-        if (key != 0 && pressedKeys(key)) {
+        if (allowKeyboardHotkeys && key != 0 && pressedKeys(key)) {
             triggered = true;
         }
         const uint32_t gpShortcut = group.getGamepadShortcut();
@@ -2447,6 +2479,11 @@ static void DrawCategoryGroups(AddonImGui::AddonUIData& instance, reshade::api::
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "| Vertex: %u", group.getVertexCountMin());
                     else
                         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "| Vertex: [%u-%u]", group.getVertexCountMin(), group.getVertexCountMax());
+                } else if (group.getMatchInstanceCount()) {
+                    if (group.getInstanceCountMin() == group.getInstanceCountMax())
+                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "| Inst: %u", group.getInstanceCountMin());
+                    else
+                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "| Inst: [%u-%u]", group.getInstanceCountMin(), group.getInstanceCountMax());
                 }
             }
 
@@ -2462,8 +2499,10 @@ static void DrawCategoryGroups(AddonImGui::AddonUIData& instance, reshade::api::
                 }
 
                 if (!conflictShown) {
-                    constexpr uint32_t activeKeybindCount = static_cast<uint32_t>(AddonImGui::INVOCATION_DOWN);
-                    for (uint32_t i = 0; i < activeKeybindCount; ++i) {
+                    constexpr uint32_t totalKeybindCount = IM_ARRAYSIZE(AddonImGui::KeybindNames);
+                    for (uint32_t i = 0; i < totalKeybindCount; ++i) {
+                        if (i >= static_cast<uint32_t>(AddonImGui::INVOCATION_DOWN) && i < static_cast<uint32_t>(AddonImGui::TOGGLE_ALL_GROUPS))
+                            continue;
                         if (instance.GetKeybinding(static_cast<AddonImGui::Keybind>(i)) == group.getToggleKey()) {
                             ImGui::TextColored(rfx_warn(), "Warning: shortcut conflicts with REST action '%s'.", AddonImGui::KeybindDisplayNames[i]);
                             break;
@@ -2497,7 +2536,7 @@ static void DrawCategoryGroups(AddonImGui::AddonUIData& instance, reshade::api::
                     ImGui::TableNextColumn();
                     char tmpBuffer[150] = {};
                     const std::string name = group.getName();
-                    strncpy_s(tmpBuffer, 150, name.c_str(), name.size());
+                    strncpy_s(tmpBuffer, sizeof(tmpBuffer), name.c_str(), _TRUNCATE);
                     ImGui::SetNextItemWidth(-1.0f);
                     if (ImGui::InputText("##Name", tmpBuffer, 149)) {
                         group.setName(tmpBuffer);
@@ -2627,6 +2666,8 @@ static void DrawCategoryGroups(AddonImGui::AddonUIData& instance, reshade::api::
                         group.setIndexCountMax(0);
                         group.setVertexCountMin(0);
                         group.setVertexCountMax(0);
+                        group.setInstanceCountMin(0);
+                        group.setInstanceCountMax(0);
                         instance.MarkConfigDirty();
                     }
                 }

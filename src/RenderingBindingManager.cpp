@@ -220,7 +220,7 @@ void RenderingBindingManager::_UpdateTextureBindings(command_list* cmd_list,
                 const std::shared_ptr<GlobalResourceView>& view = resourceManager.GetResourceView(runtime->get_device(), bindingData);
 
                 if (view == nullptr || view->srv == 0) {
-                    return;
+                    continue;
                 }
 
                 resource_desc resDesc = runtime->get_device()->get_resource_desc(bindingData.resource);
@@ -274,9 +274,18 @@ void RenderingBindingManager::_UpdateTextureBindings(command_list* cmd_list,
                         cmd_list->bind_render_targets_and_depth_stencil(static_cast<uint32_t>(bound_rtvs.size()), bound_rtvs.data(), bound_dsv);
                     }
 
-                    if (group->getFlipBufferBinding() && bindingResource.rtv != 0 && runtimeData.specialEffects[REST_FLIP].technique != 0) {
-                        deviceData.current_runtime->render_technique(
-                          runtimeData.specialEffects[REST_FLIP].technique, cmd_list, bindingResource.rtv, bindingResource.rtv_srgb);
+                    if (group->getFlipBufferBinding() && bindingResource.rtv != 0) {
+                        shared_lock techLock(runtimeData.technique_mutex);
+                        if (runtimeData.specialEffects[REST_FLIP].technique != 0) {
+                            if (strict_bind)
+                                cmd_list->barrier(target_res, resource_usage::copy_dest, resource_usage::render_target);
+                            deviceData.current_runtime->render_technique(
+                              runtimeData.specialEffects[REST_FLIP].technique, cmd_list, bindingResource.rtv, bindingResource.rtv_srgb);
+                            if (strict_bind)
+                                cmd_list->barrier(target_res, resource_usage::render_target, resource_usage::copy_dest);
+                            techLock.unlock();
+                            (*cmd_list->get_private_data<state_tracking>()).apply(cmd_list);
+                        }
                     }
                 }
             }
@@ -391,17 +400,30 @@ void RenderingBindingManager::ClearUnmatchedTextureBindings(reshade::api::comman
     }
 
     if (!data.huntPreview.matched && uiData.GetToggleGroupIdShaderEditing() >= 0) {
+        resource res_ping = resource{ 0 };
+        resource res_pong = resource{ 0 };
         resource_view rtv_ping = resource_view{ 0 };
         resource_view rtv_pong = resource_view{ 0 };
 
-        resourceManager.SetPingPreviewHandles(cmd_list->get_device(), nullptr, &rtv_ping, nullptr);
-        resourceManager.SetPongPreviewHandles(cmd_list->get_device(), nullptr, &rtv_pong, nullptr);
+        resourceManager.SetPingPreviewHandles(cmd_list->get_device(), &res_ping, &rtv_ping, nullptr);
+        resourceManager.SetPongPreviewHandles(cmd_list->get_device(), &res_pong, &rtv_pong, nullptr);
+
+        const auto api = cmd_list->get_device()->get_api();
+        const bool explicitStates = api == device_api::d3d12 || api == device_api::vulkan;
 
         if (rtv_ping != 0) {
+            if (explicitStates && res_ping != 0)
+                cmd_list->barrier(res_ping, resource_usage::shader_resource, resource_usage::render_target);
             cmd_list->clear_render_target_view(rtv_ping, clearColor);
+            if (explicitStates && res_ping != 0)
+                cmd_list->barrier(res_ping, resource_usage::render_target, resource_usage::shader_resource);
         }
         if (rtv_pong != 0) {
+            if (explicitStates && res_pong != 0)
+                cmd_list->barrier(res_pong, resource_usage::shader_resource, resource_usage::render_target);
             cmd_list->clear_render_target_view(rtv_pong, clearColor);
+            if (explicitStates && res_pong != 0)
+                cmd_list->barrier(res_pong, resource_usage::render_target, resource_usage::shader_resource);
         }
     }
 }

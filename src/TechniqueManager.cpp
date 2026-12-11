@@ -89,13 +89,15 @@ bool TechniqueManager::OnReshadeSetTechniqueState(reshade::api::effect_runtime* 
     RuntimeDataContainer& data = (*runtime->get_private_data<RuntimeDataContainer>());
     unique_lock<shared_mutex> lock(data.technique_mutex);
 
-    charBufferSize = CHAR_BUFFER_SIZE;
-    runtime->get_technique_name(technique, charBuffer, &charBufferSize);
-    string techName(charBuffer);
+    char localCharBuffer[CHAR_BUFFER_SIZE] = {};
+    size_t localCharBufferSize = CHAR_BUFFER_SIZE;
+    runtime->get_technique_name(technique, localCharBuffer, &localCharBufferSize);
+    string techName(localCharBuffer);
 
-    charBufferSize = CHAR_BUFFER_SIZE;
-    runtime->get_technique_effect_name(technique, charBuffer, &charBufferSize);
-    string effName(charBuffer);
+    localCharBuffer[0] = '\0';
+    localCharBufferSize = CHAR_BUFFER_SIZE;
+    runtime->get_technique_effect_name(technique, localCharBuffer, &localCharBufferSize);
+    string effName(localCharBuffer);
 
     std::string effKey = techName + " [" + effName + "]";
 

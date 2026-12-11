@@ -75,13 +75,15 @@ std::string RenderingManager::FormatName(reshade::api::format value) {
 
 void RenderingManager::EnumerateTechniques(effect_runtime* runtime, function<void(effect_runtime*, effect_technique, string&, string&)> func) {
     runtime->enumerate_techniques(nullptr, [func](effect_runtime* rt, effect_technique technique) {
-        g_charBufferSize = CHAR_BUFFER_SIZE;
-        rt->get_technique_name(technique, g_charBuffer, &g_charBufferSize);
-        string name(g_charBuffer);
+        char charBuffer[CHAR_BUFFER_SIZE] = {};
+        size_t charBufferSize = CHAR_BUFFER_SIZE;
+        rt->get_technique_name(technique, charBuffer, &charBufferSize);
+        string name(charBuffer);
 
-        g_charBufferSize = CHAR_BUFFER_SIZE;
-        rt->get_technique_effect_name(technique, g_charBuffer, &g_charBufferSize);
-        string eff_name(g_charBuffer);
+        charBuffer[0] = '\0';
+        charBufferSize = CHAR_BUFFER_SIZE;
+        rt->get_technique_effect_name(technique, charBuffer, &charBufferSize);
+        string eff_name(charBuffer);
 
         func(rt, technique, name, eff_name);
     });

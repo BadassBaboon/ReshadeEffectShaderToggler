@@ -304,10 +304,6 @@ void RenderingPreviewManager::UpdatePreview(command_list* cmd_list, uint64_t cal
             if (previewResPing != 0 && previewResPong != 0 && preview_ping_srv != 0 && preview_pong_rtv != 0) {
                 // source -> ping. On DX12/Vulkan, barrier from the source's real state (rs_usage) to
                 // copy_source and back; on DX9/10/11 the runtime does these implicitly, so we omit them.
-                const resource res2[2] = { rs, previewResPing };
-                const resource_usage before[2] = { rs_usage, SR };
-                const resource_usage during[2] = { CS, CD };
-                
                 std::vector<reshade::api::resource_view> bound_rtvs;
                 reshade::api::resource_view bound_dsv = {0};
 
@@ -316,18 +312,33 @@ void RenderingPreviewManager::UpdatePreview(command_list* cmd_list, uint64_t cal
                     bound_dsv = (*cmd_list->get_private_data<state_tracking>()).depth_stencil;
                     // Unbind render targets so we can safely transition them without DX12 validation errors
                     cmd_list->bind_render_targets_and_depth_stencil(0, nullptr, { 0 });
-                    cmd_list->barrier(2, res2, before, during);
+                    if (rs_usage != CS) {
+                        const resource res2[2] = { rs, previewResPing };
+                        const resource_usage before[2] = { rs_usage, SR };
+                        const resource_usage during[2] = { CS, CD };
+                        cmd_list->barrier(2, res2, before, during);
+                    } else {
+                        cmd_list->barrier(previewResPing, SR, CD);
+                    }
                 }
                 
                 cmd_list->copy_resource(rs, previewResPing);
                 
                 if (strict_copy) {
-                    cmd_list->barrier(2, res2, during, before); // src back to rs_usage, ping back to SR
+                    if (rs_usage != CS) {
+                        const resource res2[2] = { rs, previewResPing };
+                        const resource_usage during[2] = { CS, CD };
+                        const resource_usage before[2] = { rs_usage, SR };
+                        cmd_list->barrier(2, res2, during, before); // src back to rs_usage, ping back to SR
+                    } else {
+                        cmd_list->barrier(previewResPing, CD, SR);
+                    }
                     // Rebind
                     cmd_list->bind_render_targets_and_depth_stencil(static_cast<uint32_t>(bound_rtvs.size()), bound_rtvs.data(), bound_dsv);
                 }
 
-                // pong: shader_resource -> render_target for the copy-shader output, then back.
+                // pong: shader_resource -> render_target for the copy-shader output and any post-copy
+                // preview techniques (flip/tonemap), then transition back to shader_resource for ImGui.
                 resource_usage pong_from = SR, pong_to = RT;
                 if (strict_copy) cmd_list->barrier(1, &previewResPong, &pong_from, &pong_to);
                 if (group.getClearPreviewAlpha() && supportsAlphaClear) {
@@ -335,16 +346,26 @@ void RenderingPreviewManager::UpdatePreview(command_list* cmd_list, uint64_t cal
                 } else {
                     shaderManager.CopyResource(cmd_list, preview_ping_srv, preview_pong_rtv, deviceData.huntPreview.width, deviceData.huntPreview.height);
                 }
+
+                bool renderedPreviewEffect = false;
+                {
+                    shared_lock techLock(runtimeData.technique_mutex);
+                    if (group.getFlipBuffer() && runtimeData.specialEffects[REST_FLIP].technique != 0) {
+                        deviceData.current_runtime->render_technique(runtimeData.specialEffects[REST_FLIP].technique, cmd_list, preview_pong_rtv, preview_pong_rtv);
+                        renderedPreviewEffect = true;
+                    }
+
+                    if (group.getToneMap() && runtimeData.specialEffects[REST_TONEMAP_TO_SDR].technique != 0) {
+                        deviceData.current_runtime->render_technique(
+                          runtimeData.specialEffects[REST_TONEMAP_TO_SDR].technique, cmd_list, preview_pong_rtv, preview_pong_rtv);
+                        renderedPreviewEffect = true;
+                    }
+                }
+
                 if (strict_copy) cmd_list->barrier(1, &previewResPong, &pong_to, &pong_from);
-            }
-
-            if (group.getFlipBuffer() && runtimeData.specialEffects[REST_FLIP].technique != 0) {
-                deviceData.current_runtime->render_technique(runtimeData.specialEffects[REST_FLIP].technique, cmd_list, preview_pong_rtv, preview_pong_rtv);
-            }
-
-            if (group.getToneMap() && runtimeData.specialEffects[REST_TONEMAP_TO_SDR].technique != 0) {
-                deviceData.current_runtime->render_technique(
-                  runtimeData.specialEffects[REST_TONEMAP_TO_SDR].technique, cmd_list, preview_pong_rtv, preview_pong_rtv);
+                if (renderedPreviewEffect) {
+                    (*cmd_list->get_private_data<state_tracking>()).apply(cmd_list);
+                }
             }
         }
 

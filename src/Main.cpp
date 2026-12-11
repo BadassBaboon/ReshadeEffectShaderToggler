@@ -596,10 +596,10 @@ static void onPresent(command_queue* queue,
         if (runtime->get_effects_state()) {
             renderingEffectManager.RenderRemainingEffects(runtime);
         }
-    }
 
-    if (dev->get_api() != device_api::d3d12 && dev->get_api() != device_api::vulkan)
-        onResetCommandList(runtime->get_command_queue()->get_immediate_command_list());
+        if (dev->get_api() != device_api::d3d12 && dev->get_api() != device_api::vulkan)
+            onResetCommandList(runtime->get_command_queue()->get_immediate_command_list());
+    }
 }
 
 static void onReshadePresent(effect_runtime* runtime) {

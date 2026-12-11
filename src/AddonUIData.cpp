@@ -47,7 +47,7 @@ AddonUIData::AddonUIData(ShaderManager* pixelShaderManager, ShaderManager* verte
     _constantHandler(cHandler)
 {
     _toggleGroupIdShaderEditing = -1;
-    _overlayOpacity = 0.2f;
+    _overlayOpacity = 0.95f;
 
     _keyBindings[Keybind::PIXEL_SHADER_DOWN] = VK_NUMPAD1;
     _keyBindings[Keybind::PIXEL_SHADER_UP] = VK_NUMPAD2;

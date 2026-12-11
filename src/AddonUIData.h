@@ -143,7 +143,7 @@ class AddonUIData {
     // Guards the three hash->groups maps above: they are rebuilt on the UI thread while render threads read them.
     mutable std::shared_mutex _shaderHashToToggleGroupsMutex;
     int _startValueFramecountCollectionPhase = FRAMECOUNT_COLLECTION_PHASE_DEFAULT;
-    float _overlayOpacity = 0.2f;
+    float _overlayOpacity = 0.95f;
     uint32_t _keyBindings[ARRAYSIZE(KeybindNames)];
     uint32_t _gamepadToggleAll = 0;
     std::string _constHookType = "default";
@@ -238,7 +238,7 @@ class AddonUIData {
     uint32_t GetGamepadToggleAll() const { return _gamepadToggleAll; }
     void SetGamepadToggleAll(uint32_t val) { if (_gamepadToggleAll != val) { _gamepadToggleAll = val; MarkConfigDirty(); } }
     const std::unordered_map<std::string, std::tuple<Shim::Constants::constant_type, std::vector<reshade::api::effect_uniform_variable>>>* GetRESTVariables() {
-        return _constantHandler->GetRESTVariables();
+        return _constantHandler != nullptr ? _constantHandler->GetRESTVariables() : nullptr;
     };
     bool GetTrackDescriptors() const { return _trackDescriptors; }
     void SetTrackDescriptors(bool track) { if (_trackDescriptors != track) { _trackDescriptors = track; MarkConfigDirty(); } }

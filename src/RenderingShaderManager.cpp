@@ -299,13 +299,20 @@ void RenderingShaderManager::ApplyShader(command_list* cmd_list,
     } else {
         cmd_list->draw(3, 1, 0, 0);
     }
+
+    (*cmd_list->get_private_data<state_tracking>()).apply(cmd_list, true);
 }
 
 void RenderingShaderManager::CopyResource(command_list* cmd_list, resource_view srv_src, resource_view rtv_dst, uint32_t width, uint32_t height) {
+    if (srv_src == 0 || rtv_dst == 0)
+        return;
+
     device* device = cmd_list->get_device();
     DeviceDataContainer& data = (*device->get_private_data<DeviceDataContainer>());
 
-    reshade::api::format target_format = device->get_resource_desc(device->get_resource_from_view(rtv_dst)).texture.format;
+    reshade::api::format target_format = device->get_resource_view_desc(rtv_dst).format;
+    if (target_format == reshade::api::format::unknown)
+        target_format = device->get_resource_desc(device->get_resource_from_view(rtv_dst)).texture.format;
     reshade::api::pipeline pipeline = GetOrCompilePipeline(device,
         device->get_api() == device_api::d3d9 ? SHADER_PREVIEW_COPY_PS_3_0 : SHADER_PREVIEW_COPY_PS_4_0,
         device->get_api() == device_api::d3d9 ? SHADER_FULLSCREEN_VS_3_0 : SHADER_FULLSCREEN_VS_4_0,
@@ -324,8 +331,6 @@ void RenderingShaderManager::CopyResource(command_list* cmd_list, resource_view 
                 data.customShader.fullscreenQuadVertexBuffer,
                 width,
                 height);
-
-    (*cmd_list->get_private_data<state_tracking>()).apply(cmd_list, true);
 }
 
 void RenderingShaderManager::CopyResourceMaskAlpha(reshade::api::command_list* cmd_list,
@@ -333,10 +338,15 @@ void RenderingShaderManager::CopyResourceMaskAlpha(reshade::api::command_list* c
                                                    reshade::api::resource_view rtv_dst,
                                                    uint32_t width,
                                                    uint32_t height) {
+    if (srv_src == 0 || rtv_dst == 0)
+        return;
+
     device* device = cmd_list->get_device();
     DeviceDataContainer& data = (*device->get_private_data<DeviceDataContainer>());
 
-    reshade::api::format target_format = device->get_resource_desc(device->get_resource_from_view(rtv_dst)).texture.format;
+    reshade::api::format target_format = device->get_resource_view_desc(rtv_dst).format;
+    if (target_format == reshade::api::format::unknown)
+        target_format = device->get_resource_desc(device->get_resource_from_view(rtv_dst)).texture.format;
     reshade::api::pipeline pipeline = GetOrCompilePipeline(device,
         device->get_api() == device_api::d3d9 ? SHADER_PREVIEW_COPY_PS_3_0 : SHADER_PREVIEW_COPY_PS_4_0,
         device->get_api() == device_api::d3d9 ? SHADER_FULLSCREEN_VS_3_0 : SHADER_FULLSCREEN_VS_4_0,
@@ -355,7 +365,5 @@ void RenderingShaderManager::CopyResourceMaskAlpha(reshade::api::command_list* c
                 data.customShader.fullscreenQuadVertexBuffer,
                 width,
                 height);
-
-    (*cmd_list->get_private_data<state_tracking>()).apply(cmd_list, true);
 }
 

@@ -66,6 +66,13 @@ struct state_block {
     /// </summary>
     /// <param name="cmd_list">Target command list to bind the state on.</param>
 
+    ~state_block() {
+        if (dx_state != nullptr) {
+            dx_state->Release();
+            dx_state = nullptr;
+        }
+    }
+
     void capture(reshade::api::command_list* cmd_list, bool force_restore = false);
 
     void apply(reshade::api::command_list* cmd_list, bool force_restore = false);
@@ -93,8 +100,8 @@ struct state_block {
     bool inspect_tables = false;
     std::vector<reshade::api::resource_view> render_targets;
     reshade::api::resource_view depth_stencil = { 0 };
-    std::array<reshade::api::pipeline, ALL_PIPELINE_STAGES_SIZE> current_pipeline;
-    std::array<reshade::api::pipeline_stage, ALL_PIPELINE_STAGES_SIZE> current_pipeline_stage;
+    std::array<reshade::api::pipeline, ALL_PIPELINE_STAGES_SIZE> current_pipeline = {};
+    std::array<reshade::api::pipeline_stage, ALL_PIPELINE_STAGES_SIZE> current_pipeline_stage = {};
     reshade::api::primitive_topology primitive_topology = reshade::api::primitive_topology::undefined;
     uint32_t blend_constant = 0;
     uint32_t sample_mask = 0xFFFFFFFF;
@@ -103,8 +110,8 @@ struct state_block {
     std::vector<reshade::api::viewport> viewports;
     std::vector<reshade::api::rect> scissor_rects;
 
-    std::array<std::pair<reshade::api::pipeline_layout, std::vector<root_entry>>, ALL_SHADER_STAGES_SIZE> root_tables;
-    std::array<reshade::api::shader_stage, ALL_SHADER_STAGES_SIZE> root_table_stages;
+    std::array<std::pair<reshade::api::pipeline_layout, std::vector<root_entry>>, ALL_SHADER_STAGES_SIZE> root_tables = {};
+    std::array<reshade::api::shader_stage, ALL_SHADER_STAGES_SIZE> root_table_stages = {};
     std::array<std::vector<std::vector<uint32_t>>, ALL_SHADER_STAGES_SIZE> constant_buffer;
     std::array<std::vector<std::vector<descriptor_tracking::descriptor_data>>, ALL_SHADER_STAGES_SIZE> descriptor_buffer;
 

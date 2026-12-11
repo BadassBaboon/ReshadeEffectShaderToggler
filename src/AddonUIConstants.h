@@ -90,13 +90,15 @@ static void DisplayConstantTab(AddonImGui::AddonUIData& instance, ShaderToggler:
     static char offsetInputBuf[offsetInputBufSize] = { "000" };
 
     static const char* stageItems[] = { "PIXEL", "VERTEX", "COMPUTE" };
-    uint32_t selectedStageIndex = group->getCBShaderStage();
+    uint32_t selectedStageIndex = std::min<uint32_t>(group->getCBShaderStage(), IM_ARRAYSIZE(stageItems) - 1);
     const char* selectedStage = stageItems[selectedStageIndex];
 
-    bool extractionEnabled = group->getExtractConstants();
+    const bool wasExtractionEnabled = group->getExtractConstants();
+    bool extractionEnabled = wasExtractionEnabled;
 
     if (BeginCard("##cb_config_card", "CONSTANT BUFFER EXTRACTION")) {
-        if (!instance.GetTrackDescriptors()) {
+        const bool disableDescriptors = !instance.GetTrackDescriptors();
+        if (disableDescriptors) {
             ImGui::BeginDisabled();
         }
 
@@ -112,9 +114,11 @@ static void DisplayConstantTab(AddonImGui::AddonUIData& instance, ShaderToggler:
             DrawTableToggleSwitch("##Extractconstantbuffer", &extractionEnabled);
 
             if (!extractionEnabled) {
-                lock.unlock();
-                instance.GetConstantHandler()->RemoveGroup(group, dev);
-                lock.lock();
+                if (wasExtractionEnabled) {
+                    lock.unlock();
+                    instance.GetConstantHandler()->RemoveGroup(group, dev);
+                    lock.lock();
+                }
                 ImGui::BeginDisabled();
             }
 
@@ -186,11 +190,10 @@ static void DisplayConstantTab(AddonImGui::AddonUIData& instance, ShaderToggler:
                 ImGui::EndDisabled();
             }
 
-            if (!instance.GetTrackDescriptors()) {
-                ImGui::EndDisabled();
-            }
-
             ImGui::EndTable();
+        }
+        if (disableDescriptors) {
+            ImGui::EndDisabled();
         }
         group->setExtractConstant(extractionEnabled);
         group->setCBIsPushMode(cbModeSelectionIndex == 1);
@@ -231,39 +234,43 @@ static void DisplayConstantTab(AddonImGui::AddonUIData& instance, ShaderToggler:
                 clipper.Begin(static_cast<int>(std::ceil(clipElements)));
                 while (clipper.Step()) {
                     for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++) {
+                        ImGui::TableNextRow();
                         for (int i = row * (columns + 1); i < row * static_cast<ptrdiff_t>(columns + 1) + static_cast<ptrdiff_t>(columns + 1); i++) {
                             if (i % (columns + 1) == 0) {
                                 ImGui::TableNextColumn();
-                                ImGui::TableHeader(std::format("{:#05x}", i / (columns + 1) * typeSizes[typeSelectionIndex] * columns).c_str());
+                                char hdrBuf[16];
+                                snprintf(hdrBuf, sizeof(hdrBuf), "0x%03x", static_cast<unsigned>((i / (columns + 1)) * typeSizes[typeSelectionIndex] * columns));
+                                ImGui::TableHeader(hdrBuf);
                                 continue;
                             }
 
                             const size_t element = static_cast<size_t>(i - i / (columns + 1) - 1);
                             if (element >= elements)
                                 break;
-                            std::stringstream sContent;
 
+                            char cellBuf[32];
                             if (typeSelectionIndex == 0) {
-                                sContent << std::format("{:02X}", bufferContent[element]) << std::endl;
+                                snprintf(cellBuf, sizeof(cellBuf), "%02X", bufferContent[element]);
                             } else {
                                 size_t bufferOffset = element * typeSizes[typeSelectionIndex];
-
                                 switch (typeSelectionIndex) {
                                     case 1:
-                                        sContent << std::format("{:.8f}", *(reinterpret_cast<const float*>(&bufferContent[bufferOffset]))) << std::endl;
+                                        snprintf(cellBuf, sizeof(cellBuf), "%.8f", *(reinterpret_cast<const float*>(&bufferContent[bufferOffset])));
                                         break;
                                     case 2:
-                                        sContent << *(reinterpret_cast<const int32_t*>(&bufferContent[bufferOffset])) << std::endl;
+                                        snprintf(cellBuf, sizeof(cellBuf), "%d", *(reinterpret_cast<const int32_t*>(&bufferContent[bufferOffset])));
                                         break;
                                     case 3:
-                                        sContent << *(reinterpret_cast<const uint32_t*>(&bufferContent[bufferOffset])) << std::endl;
+                                        snprintf(cellBuf, sizeof(cellBuf), "%u", *(reinterpret_cast<const uint32_t*>(&bufferContent[bufferOffset])));
+                                        break;
+                                    default:
+                                        cellBuf[0] = '\0';
                                         break;
                                 }
                             }
 
                             ImGui::TableNextColumn();
-                            const auto& txt = sContent.str();
-                            ImGui::Text(txt.c_str());
+                            ImGui::TextUnformatted(cellBuf);
                         }
                     }
                 }
@@ -372,18 +379,22 @@ static void DisplayConstantTab(AddonImGui::AddonUIData& instance, ShaderToggler:
 
             ImGui::TableHeadersRow();
 
+            const auto* restVars = instance.GetRESTVariables();
             for (const auto& [varName, varData] : varMap) {
-                if (!instance.GetRESTVariables()->contains(varName))
+                if (restVars == nullptr || !restVars->contains(varName))
                     continue;
                 const auto& [varOffset, varEnabled] = varData;
+                ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::Text(varName.c_str());
+                ImGui::TextUnformatted(varName.c_str());
                 ImGui::TableNextColumn();
-                ImGui::Text(std::format("{:#05x}", varOffset).c_str());
+                char offBuf[16];
+                snprintf(offBuf, sizeof(offBuf), "0x%03x", static_cast<unsigned>(varOffset));
+                ImGui::TextUnformatted(offBuf);
                 ImGui::TableNextColumn();
-                ImGui::Text(Shim::Constants::type_desc[static_cast<uint32_t>(std::get<0>(instance.GetRESTVariables()->at(varName)))]);
+                ImGui::TextUnformatted(Shim::Constants::type_desc[static_cast<uint32_t>(std::get<0>(restVars->at(varName)))]);
                 ImGui::TableNextColumn();
-                ImGui::Text(std::format("{}", varEnabled).c_str());
+                ImGui::TextUnformatted(varEnabled ? "true" : "false");
                 ImGui::TableNextColumn();
                 if (ImGui::Button(std::format("Remove##{}", varName).c_str())) {
                     removal.push_back(varName);
