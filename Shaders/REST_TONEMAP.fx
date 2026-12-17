@@ -21,17 +21,25 @@ float3 ACESFilmInv(float3 x)
     return -(sqrt(-(4.0*c*e-d*d)*x*x + 2.0*(2.0*a*e-b*d)*x + b*b) + d*x-b) / (2.0*(c*x-a));
 }
 
+float3 SanitizeFinite(float3 v)
+{
+    return float3(
+        isfinite(v.x) ? v.x : 0.0f,
+        isfinite(v.y) ? v.y : 0.0f,
+        isfinite(v.z) ? v.z : 0.0f);
+}
+
 void TonemapHDRtoSDR(in float4 pos : SV_Position, in float2 texcoord : Texcoord, out float4 o : SV_Target0)
 {
     float4 color = tex2D(REST_BackBuffer, texcoord);
-    color.rgb = ACESFilm(color.rgb);
+    color.rgb = ACESFilm(max(SanitizeFinite(color.rgb), 0.0f));
     o = color;
 }
 
 void TonemapSDRtoHDR(in float4 pos : SV_Position, in float2 texcoord : Texcoord, out float4 o : SV_Target0)
 {
     float4 color = tex2D(REST_BackBuffer, texcoord);
-    color.rgb = ACESFilmInv(saturate(color.rgb));
+    color.rgb = SanitizeFinite(ACESFilmInv(saturate(SanitizeFinite(color.rgb))));
     o = color;
 }
 

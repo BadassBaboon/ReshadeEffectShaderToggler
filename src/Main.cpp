@@ -948,6 +948,22 @@ static bool onDrawIndexed(command_list* cmd_list,
     return IsGraphicsCallBlocked(commandListData);
 }
 
+static bool onDispatchMesh(command_list* cmd_list, uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z) {
+    CommandListDataContainer& commandListData = (*cmd_list->get_private_data<CommandListDataContainer>());
+    commandListData.hasDrawGeometry = false;
+    commandListData.isIndexedDraw = false;
+    commandListData.currentDrawCount = 0;
+    commandListData.currentInstanceCount = 1;
+
+    if (ShouldSuppressVulkanHuntedCall(cmd_list, Rendering::MATCH_PS))
+        return true;
+
+    CheckDrawCall(cmd_list, Rendering::MATCH_PS);
+
+    return g_pixelShaderManager.isBlockedShader(commandListData.ps.activeShaderHash) ||
+           isDrawCallSuppressed(commandListData.ps.blockedShaderGroups, commandListData);
+}
+
 static bool onDrawOrDispatchIndirect(command_list* cmd_list, indirect_command type, resource buffer, uint64_t offset, uint32_t draw_count, uint32_t stride) {
     CommandListDataContainer& commandListData = (*cmd_list->get_private_data<CommandListDataContainer>());
     commandListData.hasDrawGeometry = false;
@@ -970,6 +986,12 @@ static bool onDrawOrDispatchIndirect(command_list* cmd_list, indirect_command ty
                 return true;
             CheckDrawCall(cmd_list, Rendering::MATCH_CS);
             return IsComputeCallBlocked(commandListData);
+        case indirect_command::dispatch_mesh:
+            if (ShouldSuppressVulkanHuntedCall(cmd_list, Rendering::MATCH_PS))
+                return true;
+            CheckDrawCall(cmd_list, Rendering::MATCH_PS);
+            return g_pixelShaderManager.isBlockedShader(commandListData.ps.activeShaderHash) ||
+                   isDrawCallSuppressed(commandListData.ps.blockedShaderGroups, commandListData);
     }
 
     return false;
@@ -1035,6 +1057,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID) {
 
             reshade::register_event<reshade::addon_event::draw>(onDraw);
             reshade::register_event<reshade::addon_event::dispatch>(onDispatch);
+            reshade::register_event<reshade::addon_event::dispatch_mesh>(onDispatchMesh);
             reshade::register_event<reshade::addon_event::draw_indexed>(onDrawIndexed);
             reshade::register_event<reshade::addon_event::draw_or_dispatch_indirect>(onDrawOrDispatchIndirect);
 
@@ -1078,6 +1101,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD fdwReason, LPVOID) {
 
             reshade::unregister_event<reshade::addon_event::draw>(onDraw);
             reshade::unregister_event<reshade::addon_event::dispatch>(onDispatch);
+            reshade::unregister_event<reshade::addon_event::dispatch_mesh>(onDispatchMesh);
             reshade::unregister_event<reshade::addon_event::draw_indexed>(onDrawIndexed);
             reshade::unregister_event<reshade::addon_event::draw_or_dispatch_indirect>(onDrawOrDispatchIndirect);
 
