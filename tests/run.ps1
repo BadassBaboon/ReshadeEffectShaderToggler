@@ -9,7 +9,7 @@ Push-Location $scratch.FullName
 try {
     Copy-Item -LiteralPath $binary.FullName -Destination $scratch.FullName
     $options = @('/nologo', '/std:c++20', '/EHsc', '/O1', '/Gy', '/DWIN32', '/DNOMINMAX',
-                 '/DBUILTIN_ADDON', '/DIMGUI_DISABLE_INCLUDE_IMCONFIG_H', '/DImTextureID=ImU64',
+                 '/DBUILTIN_ADDON', '/DIMGUI_DISABLE_INCLUDE_IMCONFIG_H', '/DIMGUI_DISABLE_OBSOLETE_FUNCTIONS', '/DImTextureID=ImU64',
                  "/I$root/src", "/I$root/deps/reshade/include", "/I$root/deps/reshade/deps/imgui",
                  "/I$root/deps/robin-map/include", "/I$root/deps/minhook/include",
                  "/I$root/deps/sigmatch/include/sigmatch")

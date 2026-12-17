@@ -2,9 +2,9 @@
 
 [![Latest release](https://img.shields.io/github/v/release/BadassBaboon/ReshadeEffectShaderToggler?label=release)](https://github.com/BadassBaboon/ReshadeEffectShaderToggler/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/BadassBaboon/ReshadeEffectShaderToggler/total)](https://github.com/BadassBaboon/ReshadeEffectShaderToggler/releases)
-[![ReShade](https://img.shields.io/badge/ReShade-6.8%2B-blue)](https://reshade.me)
+[![ReShade](https://img.shields.io/badge/ReShade-6.9%2B-blue)](https://reshade.me)
 
-A ReShade 6.8+ add-on that renders ReShade effects at a chosen point in a game's frame. You group the game shaders that mark that point, and REST applies your effects right before those shaders draw. The usual use is putting effects such as ambient occlusion or color grading under the game's HUD instead of on top of it.
+A ReShade 6.9+ add-on that renders ReShade effects at a chosen point in a game's frame. You group the game shaders that mark that point, and REST applies your effects right before those shaders draw. The usual use is putting effects such as ambient occlusion or color grading under the game's HUD instead of on top of it.
 
 This fork adds Direct3D 12, Vulkan and Direct3D 9 (32-bit) support, a rebuilt interface, controller shortcuts and the features from REST Enhanced. Direct3D 10 and 11 work as before.
 
@@ -31,6 +31,7 @@ This fork adds Direct3D 12, Vulkan and Direct3D 9 (32-bit) support, a rebuilt in
 
 ### Hiding game elements
 - **Suppress draw calls** and **Hide marked shaders** stop a group's shaders from drawing while the group is active, which removes things like the HUD for screenshots. The group's effects still render.
+- Pixel shader groups also match direct mesh dispatches on Direct3D 12 and Vulkan, and indirect mesh dispatches on Vulkan. Vertex and index count filters require a conventional draw with a known count.
 - Index count, vertex count and instance count filters separate draws that share a shader, for example a HUD element and a 3D model that use the same pixel shader.
 
 ### Shader hunting
@@ -56,7 +57,7 @@ This fork adds Direct3D 12, Vulkan and Direct3D 9 (32-bit) support, a rebuilt in
 
 ## Requirements
 
-- ReShade 6.8.0 or newer, installed with add-on support.
+- ReShade 6.9.0 or newer, installed with add-on support.
 - `ReshadeEffectShaderToggler.addon64` for 64-bit games, or `ReshadeEffectShaderToggler.addon32` for 32-bit games.
 
 ## Installation

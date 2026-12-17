@@ -948,13 +948,7 @@ static bool onDrawIndexed(command_list* cmd_list,
     return IsGraphicsCallBlocked(commandListData);
 }
 
-static bool onDispatchMesh(command_list* cmd_list, uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z) {
-    CommandListDataContainer& commandListData = (*cmd_list->get_private_data<CommandListDataContainer>());
-    commandListData.hasDrawGeometry = false;
-    commandListData.isIndexedDraw = false;
-    commandListData.currentDrawCount = 0;
-    commandListData.currentInstanceCount = 1;
-
+static bool CheckMeshDispatch(command_list* cmd_list, CommandListDataContainer& commandListData) {
     if (ShouldSuppressVulkanHuntedCall(cmd_list, Rendering::MATCH_PS))
         return true;
 
@@ -962,6 +956,15 @@ static bool onDispatchMesh(command_list* cmd_list, uint32_t group_count_x, uint3
 
     return g_pixelShaderManager.isBlockedShader(commandListData.ps.activeShaderHash) ||
            isDrawCallSuppressed(commandListData.ps.blockedShaderGroups, commandListData);
+}
+
+static bool onDispatchMesh(command_list* cmd_list, uint32_t, uint32_t, uint32_t) {
+    CommandListDataContainer& commandListData = (*cmd_list->get_private_data<CommandListDataContainer>());
+    commandListData.hasDrawGeometry = false;
+    commandListData.isIndexedDraw = false;
+    commandListData.currentDrawCount = 0;
+    commandListData.currentInstanceCount = 1;
+    return CheckMeshDispatch(cmd_list, commandListData);
 }
 
 static bool onDrawOrDispatchIndirect(command_list* cmd_list, indirect_command type, resource buffer, uint64_t offset, uint32_t draw_count, uint32_t stride) {
@@ -987,11 +990,7 @@ static bool onDrawOrDispatchIndirect(command_list* cmd_list, indirect_command ty
             CheckDrawCall(cmd_list, Rendering::MATCH_CS);
             return IsComputeCallBlocked(commandListData);
         case indirect_command::dispatch_mesh:
-            if (ShouldSuppressVulkanHuntedCall(cmd_list, Rendering::MATCH_PS))
-                return true;
-            CheckDrawCall(cmd_list, Rendering::MATCH_PS);
-            return g_pixelShaderManager.isBlockedShader(commandListData.ps.activeShaderHash) ||
-                   isDrawCallSuppressed(commandListData.ps.blockedShaderGroups, commandListData);
+            return CheckMeshDispatch(cmd_list, commandListData);
     }
 
     return false;

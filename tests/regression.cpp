@@ -12,6 +12,9 @@
 
 using namespace ShaderToggler;
 
+static_assert(RESHADE_API_VERSION == 21);
+static_assert(IMGUI_VERSION_NUM == 19310);
+
 static void testGroupSettings() {
     CDataFile config;
     assert(config.LoadFromString("[Group0]\nName=HUD:=\nConstantPushMode=True\nInvocationLocation=2\n"

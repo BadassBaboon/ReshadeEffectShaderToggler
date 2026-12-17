@@ -298,14 +298,14 @@ static bool DrawSidebarCategoryButton(int category_id, const char* label, bool s
     }
     case CAT_KEYBINDINGS: {
         draw->AddRect(ImVec2(cx - 6, cy - 4), ImVec2(cx + 6, cy + 4), icon_col, 1.5f, 1.5f, 0);
-        draw->AddLineV(cx - 3, cy - 1, cy + 1, icon_col, 1.5f);
-        draw->AddLineV(cx + 3, cy - 1, cy + 1, icon_col, 1.5f);
+        draw->AddLineV(cx - 3, cy - 1, cy + 1, icon_col, 1.5f, ImDrawFlags_StrokeCenter);
+        draw->AddLineV(cx + 3, cy - 1, cy + 1, icon_col, 1.5f, ImDrawFlags_StrokeCenter);
         break;
     }
     case CAT_OPTIONS: {
-        draw->AddLineH(cx - 6, cx + 6, cy - 3, icon_col, 1.5f);
+        draw->AddLineH(cx - 6, cx + 6, cy - 3, icon_col, 1.5f, ImDrawFlags_StrokeCenter);
         draw->AddCircleFilled(ImVec2(cx - 2, cy - 3), 2.2f, icon_col);
-        draw->AddLineH(cx - 6, cx + 6, cy + 3, icon_col, 1.5f);
+        draw->AddLineH(cx - 6, cx + 6, cy + 3, icon_col, 1.5f, ImDrawFlags_StrokeCenter);
         draw->AddCircleFilled(ImVec2(cx + 2, cy + 3), 2.2f, icon_col);
         break;
     }
