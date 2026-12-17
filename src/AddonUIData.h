@@ -54,6 +54,8 @@ struct HuntingUIState {
 };
 
 namespace AddonImGui {
+inline constexpr float MIN_GROUP_SETTINGS_OPACITY = 0.90f;
+
 enum Keybind : uint32_t {
     PIXEL_SHADER_DOWN = 0,
     PIXEL_SHADER_UP,

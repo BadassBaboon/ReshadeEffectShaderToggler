@@ -30,6 +30,7 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 /////////////////////////////////////////////////////////////////////////
 
+#include <cmath>
 #include <format>
 #include <functional>
 #include "AddonUIData.h"
@@ -368,8 +369,8 @@ void AddonUIData::LoadShaderTogglerIniFile(reshade::api::effect_runtime* runtime
 
     _trackDescriptors = iniFile.GetBoolOrDefault("TrackDescriptors", "General", true);
     const float overlayOpacity = iniFile.GetFloat("OverlayOpacity", "General");
-    if (overlayOpacity != FLT_MIN)
-        _overlayOpacity = std::clamp(overlayOpacity, 0.0f, 1.0f);
+    if (overlayOpacity != FLT_MIN && std::isfinite(overlayOpacity))
+        _overlayOpacity = std::clamp(overlayOpacity, MIN_GROUP_SETTINGS_OPACITY, 1.0f);
 
     const int collectionFrames = iniFile.GetInt("ShaderCollectionFrames", "General");
     if (collectionFrames != INT_MIN)

@@ -1795,7 +1795,7 @@ static void DisplayOverlay(AddonImGui::AddonUIData& instance, Rendering::Resourc
             return;
 
         RfxThemeScope theme;
-        ImGui::SetNextWindowBgAlpha(std::clamp(*instance.OverlayOpacity(), 0.0f, 1.0f));
+        ImGui::SetNextWindowBgAlpha(*instance.OverlayOpacity());
         ImGui::SetNextWindowSize({ 1280, 800 }, ImGuiCond_Once);
         bool wndOpen = true;
 
@@ -2849,8 +2849,8 @@ static void DrawCategoryOptions(AddonImGui::AddonUIData& instance, reshade::api:
     };
 
     if (BeginCard("##opt_hunting", "SHADER HUNTING & SELECTION")) {
-        DrawRightAlignedRow("Overlay opacity:", "Opacity of the shader hunting overlay window.", [&]() {
-            if (ImGui::SliderFloat("##OverlayOpacity", instance.OverlayOpacity(), 0.0f, 1.0f))
+        DrawRightAlignedRow("Group settings opacity", "Background opacity of the shader hunting window.", [&]() {
+            if (ImGui::SliderFloat("##OverlayOpacity", instance.OverlayOpacity(), AddonImGui::MIN_GROUP_SETTINGS_OPACITY, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
                 instance.MarkConfigDirty();
         });
 

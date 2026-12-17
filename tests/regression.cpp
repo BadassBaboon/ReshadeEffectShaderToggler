@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <string_view>
+#include <unordered_map>
 #ifdef NDEBUG
 #error These regression checks require assertions.
 #endif
@@ -93,6 +95,41 @@ static void testConstantsAndReload() {
 static bool registered;
 static std::set<std::pair<reshade::addon_event, void *>> callbacks;
 static std::set<std::string> overlays;
+static std::unordered_map<std::string, std::string> overlayConfig;
+static std::string configLines(std::initializer_list<std::string_view> lines) {
+    std::string result;
+    for (const auto line : lines) {
+        result += line;
+        result += '\0';
+    }
+    return result;
+}
+
+extern "C" __declspec(dllexport) bool ReShadeGetConfigValue(void*, reshade::api::effect_runtime* runtime,
+                                                         const char* section, const char* key, char* buffer, size_t* size) {
+    assert(runtime == nullptr && std::string_view(section) == "OVERLAY");
+    const auto entry = overlayConfig.find(key);
+    if (entry == overlayConfig.end()) {
+        *size = 0;
+        return false;
+    }
+    if (buffer == nullptr) {
+        *size = entry->second.size() + 1;
+    } else {
+        *size = entry->second.copy(buffer, *size - 1);
+        buffer[*size] = '\0';
+    }
+    return true;
+}
+extern "C" __declspec(dllexport) void ReShadeSetConfigArray(void*, reshade::api::effect_runtime* runtime,
+                                                          const char* section, const char* key, const char* buffer, size_t size) {
+    assert(runtime == nullptr && std::string_view(section) == "OVERLAY");
+    overlayConfig[key] = std::string(buffer, size);
+}
+extern "C" __declspec(dllexport) void ReShadeSetConfigValue(void* module, reshade::api::effect_runtime* runtime,
+                                                          const char* section, const char* key, const char* buffer) {
+    ReShadeSetConfigArray(module, runtime, section, key, buffer, std::strlen(buffer) + 1);
+}
 extern "C" __declspec(dllexport) bool ReShadeRegisterAddon(void*, uint32_t version) {
     return registered = version == RESHADE_API_VERSION;
 }
@@ -116,14 +153,35 @@ int wmain(int argc, wchar_t** argv) {
     testGroupSettings();
     testTransientPipelines();
     testConstantsAndReload();
-    const std::string layout = "[OVERLAY]\nWindow=[Window][###home],DockId=0x00000007,,0,[Window][REST],Pos=0,,0,[Window][Other],DockId=0x00000003,,1\n";
-    std::ofstream("ReShade.ini", std::ios::binary) << layout;
-    for (int pass = 0; pass < 2; ++pass) {
-        std::ofstream("ReshadeEffectShaderToggler.ini") << "[General]\nAmountGroups=0\nTrackDescriptors=" << (pass ? "False" : "True") << '\n';
+    const std::string diskConfig = "[OVERLAY]\nTutorialProgress=5\n";
+    std::ofstream("ReShade.ini", std::ios::binary) << diskConfig;
+    const auto noRest = configLines({"[Window][home]", "DockId=0x00000007,0", "[Window][Other]", "DockId=0x00000003,1"});
+    const auto oldWrongDock = configLines({"[Window][home]", "DockId=0x00000007,0", "[Window][REST]", "DockId=0x00000001,7", "Pos=8,12"});
+    const auto oldFloating = configLines({"[Window][###addons]", "DockId=0x00000007,1", "[Window][REST]", "Pos=8,12"});
+    const std::pair<std::string, std::string> layouts[] = {
+        { {}, {} },
+        { noRest, noRest + configLines({"[Window][REST]", "DockId=0x00000007"}) },
+        { oldWrongDock, configLines({"[Window][home]", "DockId=0x00000007,0", "[Window][REST]", "DockId=0x00000007", "Pos=8,12"}) },
+        { oldFloating, configLines({"[Window][###addons]", "DockId=0x00000007,1", "[Window][REST]", "DockId=0x00000007", "Pos=8,12"}) },
+        { oldFloating, oldFloating }
+    };
+    for (size_t pass = 0; pass < std::size(layouts); ++pass) {
+        const auto& [before, after] = layouts[pass];
+        const bool trackDescriptors = pass == 0;
+        overlayConfig.clear();
+        if (!before.empty())
+            overlayConfig["Window"] = before;
+        if (pass == 4)
+            overlayConfig["RESTDefaultDockApplied"] = configLines({"1"});
+        std::ofstream("ReshadeEffectShaderToggler.ini") << "[General]\nAmountGroups=0\nTrackDescriptors=" << (trackDescriptors ? "True" : "False") << '\n';
         HMODULE addon = LoadLibraryW(argv[1]);
         assert(addon && registered && overlays.contains("REST"));
+        if (after.empty())
+            assert(overlayConfig.empty());
+        else
+            assert(overlayConfig.at("Window") == after && overlayConfig.at("RESTDefaultDockApplied") == configLines({"1"}));
         for (auto event : {reshade::addon_event::update_descriptor_tables, reshade::addon_event::copy_descriptor_tables}) {
-            assert(std::any_of(callbacks.begin(), callbacks.end(), [event](const auto& entry) { return entry.first == event; }) == (pass == 0));
+            assert(std::any_of(callbacks.begin(), callbacks.end(), [event](const auto& entry) { return entry.first == event; }) == trackDescriptors);
         }
         for (auto event : {reshade::addon_event::bind_pipeline, reshade::addon_event::draw, reshade::addon_event::draw_indexed,
                            reshade::addon_event::dispatch, reshade::addon_event::dispatch_mesh, reshade::addon_event::reshade_reloaded_effects}) {
@@ -133,6 +191,6 @@ int wmain(int argc, wchar_t** argv) {
         assert(!registered && callbacks.empty() && overlays.empty());
     }
     std::ifstream ini("ReShade.ini", std::ios::binary);
-    assert(std::string(std::istreambuf_iterator<char>(ini), {}) == layout);
-    std::cout << "Group settings, shader hunting, push constants, queue invalidation and add-on lifecycle passed.\n";
+    assert(std::string(std::istreambuf_iterator<char>(ini), {}) == diskConfig);
+    std::cout << "Group settings, shader hunting, push constants, queue invalidation, default docking and add-on lifecycle passed.\n";
 }

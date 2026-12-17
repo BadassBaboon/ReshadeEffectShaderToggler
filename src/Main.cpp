@@ -49,10 +49,11 @@
 #include "ToggleGroup.h"
 #include "crc32_hash.hpp"
 #include <MinHook.h>
+#include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <functional>
 #include <optional>
 #include <imgui.h>
@@ -680,57 +681,77 @@ static bool onUpdateBufferRegion(device* device, const void* data, resource reso
 }
 
 static void ensure_reshade_docking() {
-    const std::filesystem::path ini_path = g_basePath / "ReShade.ini";
-    std::ifstream in(ini_path);
-    if (!in.is_open()) return;
+    constexpr char section[] = "OVERLAY";
+    constexpr char migrationKey[] = "RESTDefaultDockApplied";
+    size_t size = 0;
+    if (!reshade::get_config_value(nullptr, section, "Window", nullptr, &size) || size <= 1)
+        return; // ReShade docks registered windows when it builds a fresh layout.
 
-    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    in.close();
+    std::string layout(size, '\0');
+    if (!reshade::get_config_value(nullptr, section, "Window", layout.data(), &size))
+        return;
 
-    const auto overlay = content.find("[OVERLAY]");
-    if (overlay == std::string::npos) return;
-    const auto nextSection = content.find("\n[", overlay);
-    const auto window = content.find("\nWindow=", overlay);
-    if (window == std::string::npos || window >= nextSection) return;
+    // ReShade exposes the INI list as one NUL-terminated string per ImGui settings line.
+    std::vector<std::string> lines;
+    for (size_t offset = 0; offset < size;) {
+        const auto end = layout.find('\0', offset);
+        if (end == std::string::npos || end > size)
+            return;
+        lines.emplace_back(layout.substr(offset, end - offset));
+        offset = end + 1;
+    }
 
-    const auto eol = content.find_first_of("\r\n", window + 1);
-    const auto length = eol == std::string::npos ? content.size() - window : eol - window;
-    std::string layout = content.substr(window, length);
-    auto dockValue = [&](size_t section) {
-        if (section == std::string::npos) return std::string::npos;
-        const auto next = layout.find(",[", section);
-        const auto key = layout.find(",DockId=", section);
-        return key < next ? key + 8 : std::string::npos;
+    const auto dockLine = [&](auto window) {
+        const auto end = std::find_if(window + 1, lines.end(), [](const auto& line) { return line.starts_with('['); });
+        const auto dock = std::find_if(window + 1, end, [](const auto& line) { return line.starts_with("DockId="); });
+        return dock == end ? lines.end() : dock;
     };
-    std::string targetDockId = "0x00000001";
-    auto source = dockValue(layout.find("[Window][###home]"));
-    if (source == std::string::npos)
-        source = dockValue(layout.find("[Window][###addons]"));
-    if (source != std::string::npos)
-        targetDockId = layout.substr(source, layout.find(',', source) - source);
 
-    const auto rest = layout.find("[Window][REST]");
-    bool modified = false;
-    if (rest == std::string::npos) {
-        layout += ",[Window][REST],Pos=8,,8,Size=1246,,1424,Collapsed=0,DockId=" + targetDockId + ",,6";
-        modified = true;
-    } else if (const auto value = dockValue(rest); value != std::string::npos) {
-        const auto count = layout.find(',', value) - value;
-        if (layout.compare(value, count, targetDockId) != 0) {
-            layout.replace(value, count, targetDockId);
-            modified = true;
+    std::string targetDock;
+    for (const auto name : { "[Window][home]", "[Window][###home]", "[Window][addons]", "[Window][###addons]" }) {
+        const auto window = std::find(lines.begin(), lines.end(), name);
+        if (window == lines.end())
+            continue;
+        const auto dock = dockLine(window);
+        if (dock == lines.end() || !dock->starts_with("DockId=0x"))
+            continue;
+        const std::string candidate = dock->substr(0, dock->find(','));
+        uint32_t id = 0;
+        const char* end = candidate.data() + candidate.size();
+        const auto parsed = std::from_chars(candidate.data() + 9, end, id, 16);
+        if (parsed.ec == std::errc{} && parsed.ptr == end && id != 0) {
+            targetDock = candidate;
+            break;
         }
     }
+    if (targetDock.empty())
+        return;
 
-    if (modified) {
-        content.replace(window, length, layout);
-        std::ofstream out(ini_path, std::ios::trunc);
-        if (out.is_open()) {
-            out << content;
-            out.close();
-            reshade::log::message(reshade::log::level::info, "REST: registered default docking in ReShade.ini");
-        }
+    const auto rest = std::find(lines.begin(), lines.end(), "[Window][REST]");
+    bool applied = false;
+    // Migrate old layouts once and let users move or undock REST afterwards.
+    if (rest != lines.end() && reshade::get_config_value(nullptr, section, migrationKey, applied) && applied)
+        return;
+
+    if (rest == lines.end()) {
+        lines.emplace_back("[Window][REST]");
+        lines.push_back(targetDock);
+    } else if (const auto dock = dockLine(rest); dock == lines.end()) {
+        lines.insert(rest + 1, targetDock);
+    } else if (dock->substr(0, dock->find(',')) == targetDock) {
+        reshade::set_config_value(nullptr, section, migrationKey, true);
+        return;
+    } else {
+        *dock = targetDock;
     }
+
+    layout.clear();
+    for (const auto& line : lines) {
+        layout += line;
+        layout += '\0';
+    }
+    reshade::set_config_value(nullptr, section, "Window", layout.data(), layout.size());
+    reshade::set_config_value(nullptr, section, migrationKey, true);
 }
 
 static void displayRestTab(effect_runtime* runtime) {
