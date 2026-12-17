@@ -123,7 +123,7 @@ int wmain(int argc, wchar_t** argv) {
             assert(std::any_of(callbacks.begin(), callbacks.end(), [event](const auto& entry) { return entry.first == event; }) == (pass == 0));
         }
         for (auto event : {reshade::addon_event::bind_pipeline, reshade::addon_event::draw, reshade::addon_event::draw_indexed,
-                           reshade::addon_event::dispatch, reshade::addon_event::reshade_reloaded_effects}) {
+                           reshade::addon_event::dispatch, reshade::addon_event::dispatch_mesh, reshade::addon_event::reshade_reloaded_effects}) {
             assert(std::any_of(callbacks.begin(), callbacks.end(), [event](const auto& entry) { return entry.first == event; }));
         }
         assert(FreeLibrary(addon));
