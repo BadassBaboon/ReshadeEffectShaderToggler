@@ -106,7 +106,7 @@ static bool BeginCard(const char* str_id, const char* title = nullptr) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 p_end(p_start.x + avail_w, p_start.y + prev_h);
         dl->AddRectFilled(p_start, p_end, rfx_u32(ImGuiCol_FrameBg, 0.5f), 6.0f);
-        dl->AddRect(p_start, p_end, rfx_u32(ImGuiCol_Border), 6.0f, 0, 1.0f);
+        dl->AddRect(p_start, p_end, rfx_u32(ImGuiCol_Border), 6.0f, 1.0f, 0);
     }
 
     ImGui::GetStateStorage()->SetFloat(ImGui::GetID("##card_top_y"), p_start.y);
@@ -292,12 +292,12 @@ static bool DrawSidebarCategoryButton(int category_id, const char* label, bool s
 
     switch (category_id) {
     case CAT_GROUPS: {
-        draw->AddRect(ImVec2(cx - 6, cy - 5), ImVec2(cx + 3, cy + 1), icon_col, 1.0f, 0, 1.5f);
-        draw->AddRect(ImVec2(cx - 2, cy - 1), ImVec2(cx + 6, cy + 5), icon_col, 1.0f, 0, 1.5f);
+        draw->AddRect(ImVec2(cx - 6, cy - 5), ImVec2(cx + 3, cy + 1), icon_col, 1.0f, 1.5f, 0);
+        draw->AddRect(ImVec2(cx - 2, cy - 1), ImVec2(cx + 6, cy + 5), icon_col, 1.0f, 1.5f, 0);
         break;
     }
     case CAT_KEYBINDINGS: {
-        draw->AddRect(ImVec2(cx - 6, cy - 4), ImVec2(cx + 6, cy + 4), icon_col, 1.5f, 0, 1.5f);
+        draw->AddRect(ImVec2(cx - 6, cy - 4), ImVec2(cx + 6, cy + 4), icon_col, 1.5f, 1.5f, 0);
         draw->AddLine(ImVec2(cx - 3, cy - 1), ImVec2(cx - 3, cy + 1), icon_col, 1.5f);
         draw->AddLine(ImVec2(cx + 3, cy - 1), ImVec2(cx + 3, cy + 1), icon_col, 1.5f);
         break;
@@ -1514,9 +1514,9 @@ static void DisplayGroupView(AddonImGui::AddonUIData& instance,
     }
 
     auto repeatButton = [](const char* label) {
-        ImGui::PushButtonRepeat(true);
+        ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
         const bool pressed = ImGui::Button(label, ImVec2(-1.0f, 0));
-        ImGui::PopButtonRepeat();
+        ImGui::PopItemFlag();
         return pressed;
     };
 
@@ -3011,7 +3011,7 @@ static void DisplayRestTab(AddonImGui::AddonUIData& instance, reshade::api::effe
         sb.w *= 0.35f;
         ImGui::PushStyleColor(ImGuiCol_ChildBg, sb);
     }
-    ImGui::BeginChild("##rest_sidebar", ImVec2(sidebar_width, 0), false);
+    ImGui::BeginChild("##rest_sidebar", ImVec2(sidebar_width, 0), ImGuiChildFlags_None);
     {
         for (int i = 0; i < CAT_COUNT; ++i) {
             if (DrawSidebarCategoryButton(i, s_restCategoryNames[i], s_currentRestCategory == i)) {
@@ -3045,7 +3045,7 @@ static void DisplayRestTab(AddonImGui::AddonUIData& instance, reshade::api::effe
     ImGui::SameLine();
 
     // Right Content Area
-    ImGui::BeginChild("##rest_content", ImVec2(0, 0), false);
+    ImGui::BeginChild("##rest_content", ImVec2(0, 0), ImGuiChildFlags_None);
     {
         static const char* const cat_titles[CAT_COUNT] = {
             "Toggle Groups",
